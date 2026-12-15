@@ -1,3 +1,40 @@
+# Archer Notch
+
+Archer Notch is a personal macOS fork of [Boring Notch](https://github.com/TheBoredTeam/boring.notch). It has a separate bundle ID, preferences and XPC service. Upstream Sparkle updates are disabled. Build from source to update Archer. The download links below the divider belong to the upstream project.
+
+Quit the other notch app before opening Archer to avoid overlapping controls. Click the target icon on the left of the expanded notch or choose **Archer Dashboard** from the target menu bar icon.
+
+| Tool | How to use it |
+| --- | --- |
+| Capture | Choose the Inbox folder inside an Obsidian vault. Write Markdown and press ⌘Return to save a new file. Unsaved drafts last until quit. |
+| Codex | In the folder picker press ⇧⌘G and enter `~/.codex/sessions`. The tab shows the latest recognizable event and file age for up to five recently modified session logs from the last three UTC date folders. Long-running sessions created earlier are omitted. |
+| Servers | Enter up to eight comma-separated TCP ports. A listener on 127.0.0.1 indicates a successful connection. The check sends no application data and does not assess service health. |
+| Clipboard | Turn on text history for this launch. Click Copy to reuse an entry. Clear empties the list, and switching off or quitting also stops capture. |
+
+The Codex and Servers tabs refresh every five seconds while visible. Codex reads at most the final 128 KiB of each selected log locally. It does not display prompts, approve actions or send notifications. Folder grants are stored as security-scoped bookmarks. Use Disconnect to forget one. Clipboard history stays in memory and retains at most 20 unique text items up to 16 KiB each. Some password managers mark sensitive data, but unmarked secrets may still be captured.
+
+## Building Archer locally
+
+Open `boringNotch.xcodeproj` and select the `boringNotch` scheme. For an Apple Silicon build signed to run locally, use the pinned Swift packages.
+
+```sh
+xcodebuild -project boringNotch.xcodeproj -scheme boringNotch -configuration Release \
+  -destination 'platform=macOS,arch=arm64' -onlyUsePackageVersionsFromResolvedFile \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build
+```
+
+Run the focused checks with a temporary directory and a loopback socket.
+
+```sh
+testdir=$(mktemp -d)
+swiftc boringNotch/ArcherCore.swift Tests/ArcherCoreTests.swift -o "$testdir/check"
+"$testdir/check"
+```
+
+---
+
+## Original Boring Notch README
+
 <h1 align="center">
   <br>
   <a href="http://theboring.name"><img src="https://framerusercontent.com/images/RFK4vs0kn8pRMuOO58JeyoemXA.png?scale-down-to=256" alt="Boring Notch" width="150"></a>

@@ -18,8 +18,14 @@ struct BoringHeader: View {
             HStack {
                 if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
                     TabSelectionView()
-                } else if vm.notchState == .open {
-                    EmptyView()
+                }
+                if vm.notchState == .open {
+                    Button { ArcherDashboard.shared.show() } label: {
+                        Image(systemName: "scope").frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Archer Dashboard")
+                    .accessibilityLabel("Archer Dashboard")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
