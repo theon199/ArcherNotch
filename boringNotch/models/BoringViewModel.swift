@@ -32,6 +32,7 @@ class BoringViewModel: NSObject, ObservableObject {
     @Published var isHoveringCalendar: Bool = false
     @Published var isBatteryPopoverActive: Bool = false
 
+    weak var panel: BoringNotchSkyLightWindow?
     @Published var screenUUID: String?
 
     @Published var notchSize: CGSize = getClosedNotchSize()
@@ -201,6 +202,9 @@ class BoringViewModel: NSObject, ObservableObject {
         // Do not close while a share picker or sharing service is active
         if SharingStateManager.shared.preventNotchClose {
             return
+        }
+        if notchState == .open && coordinator.currentView == .archer {
+            coordinator.currentView = .home
         }
         self.notchSize = getClosedNotchSize(screenUUID: self.screenUUID)
         self.closedNotchSize = self.notchSize

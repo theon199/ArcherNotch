@@ -109,6 +109,15 @@ class BoringNotchSkyLightWindow: NSPanel {
     
     private var observers: Set<AnyCancellable> = []
     
-    override var canBecomeKey: Bool { false }
+    weak var notchModel: BoringViewModel?
+
+    override var canBecomeKey: Bool {
+        !isSkyLightEnabled && notchModel?.notchState == .open &&
+            BoringViewCoordinator.shared.currentView == .archer
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if canBecomeKey { notchModel?.close() } else { super.cancelOperation(sender) }
+    }
     override var canBecomeMain: Bool { false }
 }

@@ -30,7 +30,7 @@ struct DynamicNotchApp: App {
 
     var body: some Scene {
         MenuBarExtra("Archer Notch", systemImage: "scope", isInserted: $showMenuBarIcon) {
-            Button("Archer Dashboard…") { ArcherDashboard.shared.show() }
+            Button("Archer Tools") { appDelegate.showArcherTools() }
             Button("Settings") {
                 DispatchQueue.main.async {
                     SettingsWindowController.shared.showWindow()
@@ -68,11 +68,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowScreenDidChangeObserver: Any?
     private var dragDetectors: [String: DragDetector] = [:] // UUID -> DragDetector
 
+    @MainActor
+    func showArcherTools() {
+        guard !isScreenLocked else { return }
+        let target = Defaults[.showOnAllDisplays]
+            ? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.displayUUID.flatMap { viewModels[$0] } ?? viewModels.values.first
+            : vm
+        guard let target else { return }
+        target.open()
+        coordinator.currentView = .archer
+        target.panel?.orderFrontRegardless()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let setup = onboardingWindowController?.window, setup.isVisible {
             setup.makeKeyAndOrderFront(nil)
         } else {
-            ArcherDashboard.shared.show()
+            self.showArcherTools()
         }
         return false
     }
@@ -100,6 +112,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func onScreenLocked(_ notification: Notification) {
         isScreenLocked = true
+        coordinator.toolsLocked = true
+        if coordinator.currentView == .archer { coordinator.currentView = .home }
         if !Defaults[.showOnLockScreen] {
             cleanupWindows()
         } else {
@@ -110,6 +124,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func onScreenUnlocked(_ notification: Notification) {
         isScreenLocked = false
+        coordinator.toolsLocked = false
         if !Defaults[.showOnLockScreen] {
             adjustWindowPosition(changeAlpha: true)
         } else {
@@ -253,6 +268,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.disableSkyLight()
         }
 
+        viewModel.panel = window
+        window.notchModel = viewModel
         window.contentView = NSHostingView(
             rootView: ContentView()
                 .environmentObject(viewModel)
@@ -406,7 +423,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         do {
                             try await Task.sleep(for: .seconds(3))
                             await MainActor.run {
-                                viewModel?.close()
+                                if viewModel?.coordinator.currentView != .archer { viewModel?.close() }
                             }
                         } catch { }
                     }
@@ -582,9 +599,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.contentView = NSHostingView(
                 rootView: OnboardingView(
                     step: step,
-                    onFinish: {
+                    onFinish: { [weak self] in
                         window.close()
-                        ArcherDashboard.shared.show()
+                        self?.showArcherTools()
                     },
                     onOpenSettings: {
                         window.close()

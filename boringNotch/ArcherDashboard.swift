@@ -1,31 +1,6 @@
 import AppKit
 import SwiftUI
 
-@MainActor
-final class ArcherDashboard: NSObject, NSWindowDelegate {
-    static let shared = ArcherDashboard()
-    private var window: NSWindow?
-
-    func show() {
-        if window == nil {
-            let panel = NSWindow(contentViewController: NSHostingController(rootView: ArcherView()))
-            panel.title = "Archer Notch"
-            panel.styleMask = [.titled, .closable, .miniaturizable]
-            panel.isReleasedWhenClosed = false
-            panel.delegate = self
-            panel.center()
-            window = panel
-        }
-        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        window = nil
-    }
-}
-
 private enum FolderError: LocalizedError {
     case wrongDirectory
     var errorDescription: String? { "Choose the sessions folder inside ~/.codex." }
@@ -90,7 +65,17 @@ private final class Clips: ObservableObject {
     private var watch: Task<Void, Never>?
 }
 
-private struct ArcherView: View {
+struct ArcherView: View {
+    static let accent = Color(red: 0.42, green: 0.90, blue: 0.81)
+    @EnvironmentObject private var vm: BoringViewModel
+    @State private var outsideClick: Any?
+    @State private var picking = false
+    @State private var editingPorts = false
+    @State private var portDraft = ""
+    @FocusState private var editor: Field?
+    private enum Field { case note, ports }
+    @Namespace private var selection
+
     enum Page: String, CaseIterable {
         case capture = "Capture", codex = "Codex", servers = "Servers", clipboard = "Clipboard"
         var icon: String {
@@ -103,7 +88,7 @@ private struct ArcherView: View {
         }
     }
 
-    @State private var page = Page.capture
+    @AppStorage("archer.tool") private var page = Page.capture
     @State private var message = ""
     @State private var sessions = [ArcherCore.Session]()
     @State private var results = [UInt16: Bool]()
@@ -118,22 +103,67 @@ private struct ArcherView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Picker("Tools", selection: $page) {
+        HStack(spacing: 14) {
+            VStack(spacing: 2) {
                 ForEach(Page.allCases, id: \.self) { item in
-                    Label(item.rawValue, systemImage: item.icon).tag(item)
+                    Button {
+                        guard page != item else { return }
+                        editor = nil
+                        editingPorts = false
+                        withAnimation(.snappy(duration: 0.22)) { page = item }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: item.icon).frame(width: 17)
+                            Text(item.rawValue)
+                            Spacer(minLength: 0)
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .foregroundStyle(item == page ? Self.accent : .white.opacity(0.68))
+                        .background {
+                            if page == item {
+                                RoundedRectangle(cornerRadius: 9).fill(Self.accent.opacity(0.14))
+                                    .matchedGeometryEffect(id: "tool", in: selection)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(item.rawValue)
+                    .accessibilityAddTraits(item == page ? .isSelected : [])
                 }
-            }.pickerStyle(.segmented).labelsHidden()
-            switch page {
-            case .capture: capture
-            case .codex: codex
-            case .servers: servers
-            case .clipboard: clipboard
+            }.frame(width: 118)
+            Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 106)
+            VStack(alignment: .leading, spacing: 7) {
+                switch page {
+                case .capture: capture
+                case .codex: codex
+                case .servers: servers
+                case .clipboard: clipboard
+                }
             }
-            Spacer(minLength: 0)
-            if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .id(page).transition(.opacity)
         }
-        .padding(20).frame(width: 520, height: 444, alignment: .topLeading)
+        .frame(width: 568, height: 120)
+        .padding(.top, max(0, (158 - max(24, vm.effectiveClosedNotchHeight) - 120) / 2))
+        .font(.system(size: 12, design: .rounded))
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .tint(Self.accent)
+        .environment(\.colorScheme, .dark)
+        .onAppear {
+            vm.panel?.makeKey()
+            outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
+                guard !picking, vm.coordinator.currentView == .archer, !vm.isMouseHovering() else { return }
+                vm.close()
+            }
+        }
+        .onDisappear {
+            if let outsideClick { NSEvent.removeMonitor(outsideClick) }
+            outsideClick = nil
+            if vm.panel?.isKeyWindow == true { vm.panel?.resignKey() }
+        }
+        .onExitCommand { vm.close() }
         .onChange(of: page) { message = "" }
         .task(id: "\(page.rawValue)-\(ports)-\(revision)") {
             let current = page
@@ -157,71 +187,119 @@ private struct ArcherView: View {
         }
     }
 
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
+    }
+
+    private func action(_ text: String, icon: String, ready: Bool) -> some View {
+        Label(text, systemImage: icon)
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 10).frame(height: 24)
+            .background(ready ? Self.accent : Color.white.opacity(0.13), in: Capsule())
+            .foregroundStyle(ready ? Color.black : Color.white.opacity(0.8))
+    }
+
     private func folderButton(_ folder: Folder) -> some View {
-        HStack {
-            let connected = UserDefaults.standard.data(forKey: folder.key) != nil
-            Button(connected ? "Change folder…" : "Choose folder…") {
+        let linked = UserDefaults.standard.data(forKey: folder.key) != nil
+        return HStack(spacing: 7) {
+            Button {
+                picking = true
+                defer { picking = false; vm.panel?.makeKey() }
+                NSApp.activate(ignoringOtherApps: true)
                 do {
                     if try folder.choose() { message = ""; sessions = []; revision += 1 }
                 } catch { message = error.localizedDescription }
-            }
-            if connected {
-                Text((try? folder.access { $0.lastPathComponent }) ?? "Reconnect folder").foregroundStyle(.secondary)
-                Button("Disconnect") {
+            } label: {
+                Label(linked ? ((try? folder.access { $0.lastPathComponent }) ?? "Reconnect") :
+                      (folder == .sessions ? "Connect sessions" : "Choose Inbox"), systemImage: "folder")
+                    .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    .foregroundStyle(Self.accent)
+            }.help(linked ? "Change folder" : "Choose folder")
+            if linked {
+                Button {
                     UserDefaults.standard.removeObject(forKey: folder.key)
                     sessions = []; message = ""; revision += 1
-                }.buttonStyle(.link)
+                } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .help("Disconnect folder").accessibilityLabel("Disconnect folder")
             }
         }
     }
 
     private var capture: some View {
-        Group {
-            Text("Obsidian quick capture").font(.title2.bold())
-            Text("Choose your vault’s Inbox. Each save creates a new Markdown note.").foregroundStyle(.secondary)
-            folderButton(.inbox)
+        let ready = !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            UserDefaults.standard.data(forKey: Folder.inbox.key) != nil
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                title("Quick capture")
+                Spacer()
+                folderButton(.inbox)
+            }.frame(height: 20)
             TextEditor(text: $draft.text)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .frame(height: 135)
-                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.tertiary))
+                .font(.system(size: 13)).scrollContentBackground(.hidden)
+                .padding(6).frame(height: 62)
+                .background(.white.opacity(0.085), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(editor == .note ? Self.accent.opacity(0.55) : .white.opacity(0.1)))
                 .overlay(alignment: .topLeading) {
                     if draft.text.isEmpty {
-                        Text("Write a Markdown note…").foregroundStyle(.secondary)
-                            .padding(.leading, 13).padding(.top, 8).allowsHitTesting(false)
+                        Text("Write a Markdown note…").foregroundStyle(.white.opacity(0.48))
+                            .padding(.leading, 11).padding(.top, 7).allowsHitTesting(false)
                     }
                 }
                 .accessibilityLabel("Markdown note")
-            Button("Save note") {
-                do {
-                    let file = try Folder.inbox.access { try ArcherCore.capture(draft.text, folder: $0) }
-                    draft.text = ""
-                    message = "Saved \(file.lastPathComponent)"
-                } catch { message = "Save failed. Check the folder and try again. \(error.localizedDescription)" }
-            }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-                .disabled(draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || UserDefaults.standard.data(forKey: Folder.inbox.key) == nil)
+                .focused($editor, equals: .note)
+                .onChange(of: draft.text) { if !draft.text.isEmpty { message = "" } }
+            HStack {
+                Text(message.isEmpty ? (UserDefaults.standard.data(forKey: Folder.inbox.key) == nil ?
+                    "Choose your Obsidian Inbox to save notes." : "⌘ Return to save") : message)
+                    .lineLimit(1).foregroundStyle(.white.opacity(0.65)).font(.system(size: 11))
+                Spacer(minLength: 4)
+                Button {
+                    do {
+                        _ = try Folder.inbox.access { try ArcherCore.capture(draft.text, folder: $0) }
+                        draft.text = ""
+                        message = "Saved to your Inbox"
+                    } catch { message = "Couldn’t save. Reconnect your Inbox." }
+                } label: { action("Save", icon: "arrow.up", ready: ready) }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!ready)
+            }
         }
     }
 
     private var codex: some View {
         Group {
-            Text("Recent Codex events").font(.title2.bold())
-            Text("Select ~/.codex/sessions with ⇧⌘G. Shows the last observed event for up to five sessions created today or the previous two UTC days.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            folderButton(.sessions)
-            if UserDefaults.standard.data(forKey: Folder.sessions.key) == nil {
-                Label("Connect a sessions folder to see activity.", systemImage: "folder")
-                    .foregroundStyle(.secondary)
-            } else if sessions.isEmpty && message.isEmpty {
-                Text("No sessions found in the last three UTC date folders.").foregroundStyle(.secondary)
-            }
-            ForEach(sessions) { session in
-                HStack {
-                    Text(session.id).monospaced()
-                    Text(session.state).fontWeight(.medium)
-                    Spacer()
-                    Text(session.date, style: .relative).foregroundStyle(.secondary)
+            HStack {
+                title("Codex activity")
+                Spacer()
+                folderButton(.sessions)
+            }.frame(height: 22)
+            if !message.isEmpty {
+                Text(message).foregroundStyle(.secondary)
+            } else if UserDefaults.standard.data(forKey: Folder.sessions.key) == nil {
+                HStack(spacing: 13) {
+                    Image(systemName: "terminal").font(.system(size: 26)).foregroundStyle(Self.accent)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("See recent task events").fontWeight(.semibold)
+                        Text("Choose Connect sessions, then press ⇧⌘G and enter").foregroundStyle(.secondary)
+                        Text("~/.codex/sessions").monospaced().foregroundStyle(Self.accent).textSelection(.enabled)
+                    }
+                }.frame(maxHeight: .infinity)
+            } else if sessions.isEmpty {
+                Text("No sessions in the last three UTC date folders.").foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    VStack(spacing: 5) {
+                        ForEach(sessions) { session in
+                            HStack {
+                                Image(systemName: session.state == "Completed" ? "checkmark.circle.fill" : "clock")
+                                    .foregroundStyle(Self.accent)
+                                Text(session.state).fontWeight(.medium)
+                                Text(session.id).monospaced().foregroundStyle(.secondary)
+                                Spacer()
+                                Text(session.date, style: .relative).foregroundStyle(.secondary)
+                            }.frame(height: 18)
+                        }
+                    }
                 }
             }
         }
@@ -229,50 +307,88 @@ private struct ArcherView: View {
 
     private var servers: some View {
         Group {
-            Text("Local TCP listeners").font(.title2.bold())
-            Text("Checks 127.0.0.1 every five seconds while this tab is open.").foregroundStyle(.secondary)
-            TextField("Comma-separated ports", text: $ports)
-            if let list = ArcherCore.ports(ports) {
+            HStack {
+                title("Local servers")
+                Spacer()
+                if editingPorts {
+                    Button("Cancel") { editingPorts = false }
+                    Button("Done") { commitPorts() }.foregroundStyle(Self.accent)
+                        .disabled(ArcherCore.ports(portDraft) == nil)
+                } else {
+                    Button { portDraft = ports; editingPorts = true } label: {
+                        Label("Edit ports", systemImage: "slider.horizontal.3").foregroundStyle(Self.accent)
+                    }
+                }
+            }.frame(height: 22)
+            if editingPorts {
+                TextField("3000, 5173, 8081", text: $portDraft)
+                    .textFieldStyle(.plain).font(.system(.body, design: .monospaced))
+                    .padding(9).background(.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 8))
+                    .focused($editor, equals: .ports).onAppear { editor = .ports }
+                    .onSubmit { commitPorts() }
+                Text("Use 1–8 comma-separated ports from 1 to 65535.").foregroundStyle(.secondary)
+            } else if let list = ArcherCore.ports(ports) {
                 ScrollView {
-                    VStack(spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                         ForEach(list, id: \.self) { port in
-                            HStack {
-                                Circle().fill(results[port] == true ? Color.green : Color.secondary).frame(width: 8, height: 8)
-                                Text("127.0.0.1:\(String(port))").monospaced()
+                            HStack(spacing: 7) {
+                                Circle().fill(results[port] == true ? Self.accent : .gray).frame(width: 7, height: 7)
+                                Text(":\(String(port))").monospaced().fontWeight(.medium)
                                 Spacer()
-                                Text(results[port].map { $0 ? "Listening" : "Unavailable" } ?? "Checking…")
+                                Text(results[port].map { $0 ? "Listening" : "Offline" } ?? "Checking")
+                                    .font(.system(size: 11)).foregroundStyle(.secondary)
                             }
+                            .padding(.horizontal, 10).frame(height: 38)
+                            .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 9))
+                            .help("127.0.0.1 • TCP check every five seconds")
                         }
                     }
                 }
-            } else { Text("Enter 1–8 ports from 1 to 65535, separated by commas.") }
+            } else { Text("Edit ports to add valid local listeners.") }
         }
+    }
+
+    private func commitPorts() {
+        guard ArcherCore.ports(portDraft) != nil else { return }
+        ports = portDraft
+        editingPorts = false
     }
 
     private var clipboard: some View {
         Group {
             HStack {
-                Toggle("Remember copied text", isOn: $clips.enabled).toggleStyle(.switch)
+                title("Clipboard")
+                if !clips.history.isEmpty {
+                    Button("Clear") { clips.history.removeAll() }.foregroundStyle(Self.accent)
+                }
                 Spacer()
-                Button("Clear") { clips.history.removeAll() }.disabled(clips.history.isEmpty)
+                Toggle("Remember text", isOn: $clips.enabled).toggleStyle(.switch).controlSize(.small)
+            }.frame(height: 23)
+            if clips.history.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(clips.enabled ? "Copy text to add it here." : "Clipboard history is off.").fontWeight(.medium)
+                    Text("Keeps 20 items in memory until disabled or quit. Unmarked passwords may be captured.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(clips.history, id: \.self) { item in
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(item, forType: .string)
+                            } label: {
+                                HStack {
+                                    Text(item).lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "doc.on.doc").foregroundStyle(Self.accent)
+                                }.padding(.horizontal, 9).frame(height: 25)
+                                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                            }.help("Copy text")
+                        }
+                    }
+                }
             }
-            Text("Keeps 20 items in memory until switched off or quit. Marked sensitive items are skipped. Unmarked secrets may be captured.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            List(clips.history, id: \.self) { item in
-                HStack {
-                    Text(item).lineLimit(1)
-                    Spacer()
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(item, forType: .string)
-                    }
-                }
-            }.listStyle(.inset)
-                .overlay {
-                    if clips.history.isEmpty {
-                        Text(clips.enabled ? "Copy text to add it here." : "Clipboard history is off.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
         }
     }
 }

@@ -92,15 +92,7 @@ struct SettingsView: View {
                 case "Advanced":
                     Advanced()
                 case "About":
-                    if let controller = updaterController {
-                        About(updaterController: controller)
-                    } else {
-                        // Fallback with a default controller
-                        About(
-                            updaterController: SPUStandardUpdaterController(
-                                startingUpdater: false, updaterDelegate: nil,
-                                userDriverDelegate: nil))
-                    }
+                    About()
                 default:
                     GeneralSettings()
                 }
@@ -833,72 +825,44 @@ func lighterColor(from nsColor: NSColor, amount: CGFloat = 0.14) -> Color {
 }
 
 struct About: View {
-    @State private var showBuildNumber: Bool = false
-    let updaterController: SPUStandardUpdaterController
-    @Environment(\.openWindow) var openWindow
     var body: some View {
-        VStack {
-            Form {
-                Section {
-                    HStack {
-                        Text("Release name")
-                        Spacer()
-                        Text(Defaults[.releaseName])
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("Version")
-                        Spacer()
-                        if showBuildNumber {
-                            Text("(\(Bundle.main.buildVersionNumber ?? ""))")
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(Bundle.main.releaseVersionNumber ?? "unkown")
-                            .foregroundStyle(.secondary)
-                    }
-                    .onTapGesture {
-                        withAnimation {
-                            showBuildNumber.toggle()
-                        }
-                    }
-                } header: {
-                    Text("Version info")
+        ScrollView {
+            VStack(spacing: 20) {
+                VStack(spacing: 8) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 43, weight: .medium))
+                        .foregroundStyle(ArcherView.accent)
+                        .frame(width: 80, height: 80)
+                        .background(.black.gradient, in: RoundedRectangle(cornerRadius: 20))
+                        .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+                    Text("Archer Notch").font(.system(size: 25, weight: .bold, design: .rounded))
+                    Text("Version \(Bundle.main.releaseVersionNumber ?? "—")  ·  Build \(Bundle.main.buildVersionNumber ?? "—")")
+                        .foregroundStyle(.secondary).monospacedDigit()
                 }
-
-                Text("Archer Notch • Local build · Automatic updates disabled")
-
-                HStack(spacing: 30) {
-                    Spacer(minLength: 0)
-                    Button {
-                        if let url = URL(string: "https://github.com/theon199/ArcherNotch") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    } label: {
-                        VStack(spacing: 5) {
-                            Image("Github")
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 18)
-                            Text("GitHub")
-                        }
-                        .contentShape(Rectangle())
+                Text("Click the target in your notch to capture a note, check Codex activity, monitor local servers or reuse copied text.")
+                    .multilineTextAlignment(.center).frame(maxWidth: 355)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 12) {
+                    LabeledContent("Maintained by", value: "theon199")
+                    Divider()
+                    LabeledContent("Updates", value: "Manual builds")
+                    Divider()
+                    LabeledContent("License") {
+                        Link("GPL-3.0", destination: URL(string: "https://github.com/theon199/ArcherNotch/blob/main/LICENSE")!)
                     }
-                    Spacer(minLength: 0)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .padding(16).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+                HStack(spacing: 18) {
+                    Link("View source", destination: URL(string: "https://github.com/theon199/ArcherNotch/tree/archer/dashboard")!)
+                    Link("Commit history", destination: URL(string: "https://github.com/theon199/ArcherNotch/commits/archer/dashboard/")!)
+                }
+                Text("Based on [Boring Notch](https://github.com/TheBoredTeam/boring.notch) by TheBoredTeam and contributors.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
-            VStack(spacing: 0) {
-                Divider()
-                Text("Made with 🫶🏻 by not so boring not.people")
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 5)
-                    .padding(.bottom, 7)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 10)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 26).padding(.vertical, 22)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("About")
+        .navigationTitle("About Archer Notch")
     }
 }
 

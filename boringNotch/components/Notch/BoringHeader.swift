@@ -19,13 +19,22 @@ struct BoringHeader: View {
                 if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
                     TabSelectionView()
                 }
-                if vm.notchState == .open {
-                    Button { ArcherDashboard.shared.show() } label: {
-                        Image(systemName: "scope").frame(width: 28, height: 28).contentShape(Rectangle())
+                if vm.notchState == .open && !coordinator.toolsLocked {
+                    let active = coordinator.currentView == .archer
+                    Button {
+                        withAnimation(.smooth(duration: 0.2)) {
+                            coordinator.currentView = active ? .home : .archer
+                        }
+                    } label: {
+                        Image(systemName: "scope").font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(active ? ArcherView.accent : .gray)
+                            .frame(width: 36, height: 26)
+                            .background(active ? ArcherView.accent.opacity(0.16) : .clear, in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("Archer Dashboard")
-                    .accessibilityLabel("Archer Dashboard")
+                    .help(active ? "Back to Home" : "Archer Tools")
+                    .accessibilityLabel(active ? "Back to Home" : "Archer Tools")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,6 +76,7 @@ struct BoringHeader: View {
                         if Defaults[.settingsIconInNotch] {
                             Button(action: {
                                 DispatchQueue.main.async {
+                                    if coordinator.currentView == .archer { vm.close() }
                                     SettingsWindowController.shared.showWindow()
                                 }
                                 
