@@ -15,12 +15,13 @@ The Codex and Servers tabs refresh every five seconds while visible. Codex reads
 
 ## Building Archer locally
 
-Open `boringNotch.xcodeproj` and select the `boringNotch` scheme. For an Apple Silicon build signed to run locally, use the pinned Swift packages.
+Open `boringNotch.xcodeproj` and select the `boringNotch` scheme. For a hardened Release build, sign the app and embedded frameworks with the same Apple Development identity. Ad hoc signing can pass verification but fail at launch when macOS loads MediaRemoteAdapter. Set `SIGNING_IDENTITY` to your certificate’s SHA-1 hash and `TEAM_ID` to its Apple Developer team ID before running this Apple Silicon build.
 
 ```sh
 xcodebuild -project boringNotch.xcodeproj -scheme boringNotch -configuration Release \
   -destination 'platform=macOS,arch=arm64' -onlyUsePackageVersionsFromResolvedFile \
-  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build
+  CODE_SIGN_IDENTITY="${SIGNING_IDENTITY:?Set SIGNING_IDENTITY}" CODE_SIGN_STYLE=Manual \
+  DEVELOPMENT_TEAM="${TEAM_ID:?Set TEAM_ID}" build
 ```
 
 Run the focused checks with a temporary directory and a loopback socket.
