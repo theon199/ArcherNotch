@@ -25,7 +25,7 @@ struct OnboardingFinishView: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("You can now enjoy the app. If you want to tweak things further, you can always visit the settings.")
+            Text("Open the dashboard now or click the target icon in the expanded notch anytime.")
                 .font(.body)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
@@ -41,7 +41,7 @@ struct OnboardingFinishView: View {
                 }
                 .controlSize(.large)
 
-                Button("Finish", action: onFinish)
+                Button("Open Archer Dashboard", action: onFinish)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)

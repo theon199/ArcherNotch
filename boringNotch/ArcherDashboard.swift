@@ -16,6 +16,7 @@ final class ArcherDashboard: NSObject, NSWindowDelegate {
             panel.center()
             window = panel
         }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -23,6 +24,11 @@ final class ArcherDashboard: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window = nil
     }
+}
+
+private enum FolderError: LocalizedError {
+    case wrongDirectory
+    var errorDescription: String? { "Choose the sessions folder inside ~/.codex." }
 }
 
 private enum Folder: String {
@@ -37,6 +43,9 @@ private enum Folder: String {
         panel.message = self == .inbox ? "Choose the Inbox folder in your Obsidian vault." :
             "Press ⇧⌘G and enter ~/.codex/sessions to select the Codex sessions folder."
         guard panel.runModal() == .OK, let url = panel.url else { return false }
+        if self == .sessions && url.lastPathComponent != "sessions" {
+            throw FolderError.wrongDirectory
+        }
         let options: URL.BookmarkCreationOptions = self == .sessions ?
             [.withSecurityScope, .securityScopeAllowOnlyReadAccess] : [.withSecurityScope]
         let data = try url.bookmarkData(options: options, includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -124,7 +133,7 @@ private struct ArcherView: View {
             Spacer(minLength: 0)
             if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
         }
-        .padding(20).frame(width: 520, height: 400, alignment: .topLeading)
+        .padding(20).frame(width: 520, height: 444, alignment: .topLeading)
         .onChange(of: page) { message = "" }
         .task(id: "\(page.rawValue)-\(ports)-\(revision)") {
             let current = page
@@ -171,8 +180,20 @@ private struct ArcherView: View {
             Text("Obsidian quick capture").font(.title2.bold())
             Text("Choose your vault’s Inbox. Each save creates a new Markdown note.").foregroundStyle(.secondary)
             folderButton(.inbox)
-            TextEditor(text: $draft.text).font(.body).padding(6).background(.background, in: RoundedRectangle(cornerRadius: 8))
+            TextEditor(text: $draft.text)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(8)
                 .frame(height: 135)
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.tertiary))
+                .overlay(alignment: .topLeading) {
+                    if draft.text.isEmpty {
+                        Text("Write a Markdown note…").foregroundStyle(.secondary)
+                            .padding(.leading, 13).padding(.top, 8).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("Markdown note")
             Button("Save note") {
                 do {
                     let file = try Folder.inbox.access { try ArcherCore.capture(draft.text, folder: $0) }
@@ -189,7 +210,12 @@ private struct ArcherView: View {
             Text("Recent Codex events").font(.title2.bold())
             Text("Select ~/.codex/sessions with ⇧⌘G. Shows the last observed event for up to five sessions created today or the previous two UTC days.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             folderButton(.sessions)
-            if sessions.isEmpty { Text("No recent sessions to show.").foregroundStyle(.secondary) }
+            if UserDefaults.standard.data(forKey: Folder.sessions.key) == nil {
+                Label("Connect a sessions folder to see activity.", systemImage: "folder")
+                    .foregroundStyle(.secondary)
+            } else if sessions.isEmpty && message.isEmpty {
+                Text("No sessions found in the last three UTC date folders.").foregroundStyle(.secondary)
+            }
             ForEach(sessions) { session in
                 HStack {
                     Text(session.id).monospaced()
@@ -241,6 +267,12 @@ private struct ArcherView: View {
                     }
                 }
             }.listStyle(.inset)
+                .overlay {
+                    if clips.history.isEmpty {
+                        Text(clips.enabled ? "Copy text to add it here." : "Clipboard history is off.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
         }
     }
 }

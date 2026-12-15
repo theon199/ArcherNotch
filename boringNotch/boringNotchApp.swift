@@ -68,6 +68,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowScreenDidChangeObserver: Any?
     private var dragDetectors: [String: DragDetector] = [:] // UUID -> DragDetector
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let setup = onboardingWindowController?.window, setup.isVisible {
+            setup.makeKeyAndOrderFront(nil)
+        } else {
+            ArcherDashboard.shared.show()
+        }
+        return false
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
     }
@@ -574,10 +583,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 rootView: OnboardingView(
                     step: step,
                     onFinish: {
-                        window.orderOut(nil)
-//                        NSApp.setActivationPolicy(.accessory)
                         window.close()
-                        NSApp.deactivate()
+                        ArcherDashboard.shared.show()
                     },
                     onOpenSettings: {
                         window.close()
